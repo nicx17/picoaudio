@@ -18,14 +18,15 @@ Built using the BTstack library and the Pico C/C++ SDK.
 
 ## Architecture & Features
 
-- **Dual-Core Architecture:** Offloads the heavy SBC audio decoding entirely to Core 1 via a hardware-spinlock queue, ensuring that the Bluetooth stack on Core 0 never drops packets due to CPU starvation.
-- **Ultra-Low Latency:** Optimized buffer sizes (I2S DMA and thread-safe queue) to achieve ~55ms total audio latency, perfect for lip-synced video playback.
-- **Multipoint Bluetooth (Dual Device):** Supports 2 simultaneous A2DP and AVRCP connections. The firmware intelligently multiplexes incoming streams by maintaining independent connection states, decoding only the active stream, and dynamically switching to the standby device when the primary stream pauses. Volume is handled completely independently for each device.
-- **A2DP Sink & SBC Decoder:** Receives SBC encoded audio (up to Bitpool 53 / ~328 kbps) and decodes it to 16-bit PCM stereo.
-- **Hardware I2S Output:** Uses PIO and DMA to stream decoded audio to the I2S DAC at 44.1 kHz.
-- **Drift Synchronization:** Implements dynamic software resampling (`btstack_resample`) to synchronize the incoming Bluetooth clock with the RP2350 hardware I2S clock, preventing buffer under/overflows.
-- **Hardware Mute & AVRCP Volume:** Physical GPIO toggles hardware mute on the DAC. Processes AVRCP absolute volume commands and applies a logarithmic (quadratic) scaling function to the PCM data in software.
-- **UI Sound Synthesizer:** Contains a blocking square-wave synthesizer that injects status tones directly into the I2S hardware pool on boot, connection, and disconnection events.
+- **Dual-Core Architecture:** Separates the Bluetooth stack on Core 0 (`bt_audio.c`) from the audio pipeline on Core 1 (`audio_engine.c`) via a thread-safe spinlock queue so wireless events never stall audio decoding.
+- **Buffered Playback & Lip-Sync:** Buffers SBC frames and I2S DMA blocks in `audio_engine.c` for glitch-free streaming (~150 ms nominal latency) and reports output latency via AVDTP delay reporting (`ENABLE_DELAY_REPORTING`) so video stays lip-synced.
+- **Multipoint Bluetooth (Dual Device):** Supports 2 simultaneous A2DP and AVRCP connections. The firmware tracks independent connection states, decodes only the active stream, and switches to the standby device when the primary stream pauses. Volume is tracked independently per device.
+- **A2DP Sink & SBC Decoder:** Receives SBC encoded audio (44.1 / 48 kHz, configurable up to Bitpool 53 via `BT_SBC_MAX_BITPOOL`) and decodes it to 16-bit PCM stereo.
+- **Hardware I2S Output:** Uses PIO and DMA (`i2s_output.c`) to stream decoded audio to the I2S DAC at 44.1 kHz or 48 kHz.
+- **Drift Synchronization:** Uses dynamic software resampling (`btstack_resample`) to match the incoming Bluetooth clock to the RP2350 hardware I2S clock, preventing buffer under/overflows.
+- **Hardware Mute & AVRCP Volume:** Physical GPIO toggles hardware mute on the DAC alongside smooth soft-mute ramping. Supports AVRCP Absolute Volume with quadratic Q16 gain ramping (click-free) and falls back to AVRCP passthrough volume for devices without Absolute Volume.
+- **Non-Blocking UI Sound Synthesizer:** Mixes square-wave status tones on Core 1 (`audio_engine.c`) for boot, connect, disconnect, and forget-devices events without interrupting audio streaming.
+- **Auto-Reconnect & Watchdog:** Remembers the last connected device in flash TLV storage (`AUTO_RECONNECT_ATTEMPTS`) to reconnect on boot, supports holding Pairing (GP8) for 5 seconds to forget all paired phones, hold-to-repeat on Volume Up/Down, and uses the RP2350 hardware watchdog (`ENABLE_WATCHDOG`) to reboot if either core hangs.
 
 ### Data Flow
 
@@ -67,12 +68,12 @@ Built using the BTstack library and the Pico C/C++ SDK.
                                     Speaker / Headphones
 ```
 
-## UI Sound Configuration
+## Configuration & UI Sounds
 
-The status tones are generated mathematically via `bt_audio.c`. Configuration is managed via preprocessor macros:
+Receiver behavior (device name, class of device, max connections, bitpool ceiling, auto-reconnect, delay reporting, watchdog, and UI tones) is configured in `app_config.h`. Status tones are mixed on Core 1 by `audio_engine.c`:
 
 - `ENABLE_UI_SOUNDS` (default: `1`): Set to `0` to disable the synthesizer.
-- `UI_SOUND_VOLUME` (default: `50`): Sets the 16-bit PCM amplitude of the square wave (max 32767).
+- `UI_SOUND_VOLUME` (default: `200`): Sets the 16-bit PCM amplitude of the square wave (max 32767).
 
 ## Hardware Requirements
 
@@ -187,7 +188,7 @@ ninja
 cp build/bluetooth_audio_receiver.uf2 /run/media/$USER/RP2350/
 ```
 
-4. The Pico will automatically reboot. The Bluetooth device name is **Pico2W-Audio**.
+4. The Pico will automatically reboot. The Bluetooth device name is configured via `BT_DEVICE_NAME` in `app_config.h` (currently `CAR`).
 
 ## LED Status Indicator
 

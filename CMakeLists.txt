@@ -31,6 +31,7 @@ pico_sdk_init()
 add_executable(bluetooth_audio_receiver
     main.c
     bt_audio.c
+    audio_engine.c
     i2s_output.c
     led_status.c
     button_handler.c
@@ -41,15 +42,23 @@ add_executable(bluetooth_audio_receiver
 # GPIO 17 = WSEL/LRCLK (clock_pin_base + 1, automatic)
 # GPIO 18 = DIN (data_pin)
 target_compile_definitions(bluetooth_audio_receiver PRIVATE
+    # SBC decode and the I2S pipeline need more than the SDK's 2 KiB default
+    # Core 1 stack. This is separate from the Core 0 stack.
+    PICO_CORE1_STACK_SIZE=4096
+
     # I2S pin configuration
     PICO_AUDIO_I2S_DATA_PIN=18
     PICO_AUDIO_I2S_CLOCK_PIN_BASE=16
 
-    # Use PIO0 for I2S (PIO1 is available for future use)
-    PICO_AUDIO_I2S_PIO=0
+    # Keep I2S away from the CYW43 transport, which dynamically claims PIO
+    # resources during wireless initialization.
+    PICO_AUDIO_I2S_PIO=1
 
     # Stereo output
     PICO_AUDIO_I2S_MONO_OUTPUT=0
+
+    # Never block BTstack (Core 0) when USB CDC stdout is full or unread.
+    PICO_STDIO_USB_STDOUT_TIMEOUT_US=0
 )
 
 target_include_directories(bluetooth_audio_receiver PRIVATE
@@ -63,8 +72,15 @@ target_link_libraries(bluetooth_audio_receiver
     pico_btstack_cyw43
     pico_btstack_sbc_decoder
     pico_audio_i2s
+    pico_flash
     hardware_watchdog
     pico_multicore
+)
+
+# Work around BTstack avctp_get_packet_type leaving *max_payload_size
+# uninitialized on AVCTP_SINGLE_PACKET when l2cap_mtu >= 512.
+target_link_options(bluetooth_audio_receiver PRIVATE
+    -Wl,--wrap=avctp_get_packet_type
 )
 
 # Enable USB output for debug logging, disable UART

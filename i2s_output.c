@@ -33,8 +33,9 @@ static audio_buffer_format_t producer_buffer_format = {
 static audio_buffer_pool_t *producer_pool = NULL;
 
 bool i2s_output_init(void) {
-  printf("[i2s] Initializing I2S output: %u Hz, %d-bit, %d channels\n",
-         audio_format.sample_freq, I2S_BITS_PER_SAMPLE, I2S_NUM_CHANNELS);
+  printf("[i2s] Initializing I2S output: %lu Hz, %d-bit, %d channels\n",
+         (unsigned long)audio_format.sample_freq, I2S_BITS_PER_SAMPLE,
+         I2S_NUM_CHANNELS);
 
   // Create the producer buffer pool
   producer_pool = audio_new_producer_pool(
@@ -48,8 +49,9 @@ bool i2s_output_init(void) {
   // Dynamically find free PIO State Machine and DMA channel
   // We claim them and unclaim immediately so audio_i2s_setup can claim them
   // internally
-  int free_sm = pio_claim_unused_sm(pio0, true);
-  pio_sm_unclaim(pio0, free_sm);
+  const PIO i2s_pio = PICO_AUDIO_I2S_PIO ? pio1 : pio0;
+  int free_sm = pio_claim_unused_sm(i2s_pio, true);
+  pio_sm_unclaim(i2s_pio, free_sm);
 
   int free_dma = dma_claim_unused_channel(true);
   dma_channel_unclaim(free_dma);
@@ -99,7 +101,13 @@ void i2s_output_set_mute(bool mute) {
   printf("[i2s] DAC Hardware Mute: %s\n", mute ? "ON" : "OFF");
 }
 
+// pico_audio_i2s re-clocks the PIO when it sees the producer format change.
 void i2s_output_set_sample_rate(uint32_t sample_rate) {
+  if (sample_rate != 44100 && sample_rate != 48000) {
+    printf("[i2s] Ignoring unsupported sample rate %lu Hz\n",
+           (unsigned long)sample_rate);
+    return;
+  }
   if (sample_rate != audio_format.sample_freq) {
     printf("[i2s] Updating sample rate: %lu -> %lu Hz\n",
            (unsigned long)audio_format.sample_freq, (unsigned long)sample_rate);
@@ -107,36 +115,10 @@ void i2s_output_set_sample_rate(uint32_t sample_rate) {
   }
 }
 
-audio_buffer_pool_t *i2s_output_get_producer_pool(void) {
-  return producer_pool;
+uint32_t i2s_output_get_sample_rate(void) {
+  return audio_format.sample_freq;
 }
 
-#include <math.h>
-
-void play_test_tone(void) {
-  printf("[i2s] Playing 440Hz test tone for 1 second...\n");
-  float freq = 440.0f;
-  float phase = 0.0f;
-  float phase_inc = 2.0f * (float)M_PI * freq / audio_format.sample_freq;
-
-  // Play for ~1 second (assuming 44100 Hz, roughly 115 iterations of 384
-  // samples)
-  int iterations = audio_format.sample_freq / I2S_SAMPLES_PER_BUFFER;
-  for (int i = 0; i < iterations; i++) {
-    audio_buffer_t *buffer = take_audio_buffer(producer_pool, true);
-    if (!buffer) continue;
-
-    int16_t *samples = (int16_t *)buffer->buffer->bytes;
-    for (int j = 0; j < buffer->max_sample_count; j++) {
-      int16_t val = (int16_t)(sinf(phase) *
-                              8192.0f); // 25% volume to avoid blowing speakers
-      samples[j * 2] = val;             // Left
-      samples[j * 2 + 1] = val;         // Right
-      phase += phase_inc;
-      if (phase >= 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
-    }
-    buffer->sample_count = buffer->max_sample_count;
-    give_audio_buffer(producer_pool, buffer);
-  }
-  printf("[i2s] Test tone complete\n");
+audio_buffer_pool_t *i2s_output_get_producer_pool(void) {
+  return producer_pool;
 }

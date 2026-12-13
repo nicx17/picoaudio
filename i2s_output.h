@@ -18,7 +18,7 @@
 #define I2S_NUM_CHANNELS    2
 
 // Buffer configuration
-#define I2S_BUFFER_COUNT       4
+#define I2S_BUFFER_COUNT       8
 #define I2S_SAMPLES_PER_BUFFER 256
 
 // DAC Mute Pin
@@ -45,14 +45,12 @@ void i2s_output_set_mute(bool mute);
  * Supported values: 44100, 48000
  */
 void i2s_output_set_sample_rate(uint32_t sample_rate);
+uint32_t i2s_output_get_sample_rate(void);
 
 /*
  * Get the audio buffer pool for writing PCM samples.
- * The BT audio module uses this to feed decoded PCM data to the I2S output.
+ * Only the audio engine on core 1 may write to it.
  */
 audio_buffer_pool_t *i2s_output_get_producer_pool(void);
-
-// Play a 440Hz test tone for 1 second
-void play_test_tone(void);
 
 #endif // I2S_OUTPUT_H

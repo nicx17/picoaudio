@@ -43,7 +43,7 @@
 #define MAX_NR_L2CAP_SERVICES         4
 #define MAX_NR_AVDTP_CONNECTIONS      2
 #define MAX_NR_AVDTP_STREAM_ENDPOINTS 2
-#define MAX_NR_AVRCP_CONNECTIONS      2
+#define MAX_NR_AVRCP_CONNECTIONS      4
 
 // HCI ACL buffer configuration
 // Sized for A2DP audio streaming (SBC frames arrive in L2CAP packets)
